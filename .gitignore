@@ -1,0 +1,36 @@
+# 1. Secrets & sessions
+.env
+.env.*
+*.pem
+*.key
+*.jks
+*.session*
+
+# 2. Runtime, logs & local databases
+logs/
+*.log
+*.db
+*.sqlite*
+*.bak
+*.orig
+*.swp
+*.tmp
+
+# 3. Dependencies & build outputs
+node_modules/
+dist/
+build/
+out/
+vendor/
+.venv/
+__pycache__/
+
+# 4. Agent & OS artifacts
+.agents/
+.gemini/
+.perpetual/
+_internal/
+scratch/
+scratch_*
+.DS_Store
+Thumbs.db

@@ -140,6 +140,99 @@ function buildAuditFields(auditRecord) {
   return { auditStatus, audits };
 }
 
+function stripYamlQuotes(value) {
+  const trimmed = String(value || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function parseFrontmatterVersion(markdown) {
+  const clean = String(markdown || '').replace(/^\uFEFF/, '');
+  const lines = clean.split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length && lines[i].trim() === '') i++;
+  if (i >= lines.length || lines[i].trim() !== '---') return null;
+  i++;
+
+  let topLevelVersion = null;
+  let metadataVersion = null;
+  let inMetadata = false;
+
+  for (; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (trimmed === '---') break;
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const indent = raw.match(/^[ \t]*/)?.[0].length ?? 0;
+    if (indent === 0) {
+      inMetadata = /^metadata\s*:/i.test(trimmed);
+      const match = trimmed.match(/^version\s*:\s*(.+)$/i);
+      if (match) {
+        const val = stripYamlQuotes(match[1]);
+        if (val) topLevelVersion = val;
+      }
+    } else if (inMetadata) {
+      const match = trimmed.match(/^version\s*:\s*(.+)$/i);
+      if (match) {
+        const val = stripYamlQuotes(match[1]);
+        if (val) metadataVersion = val;
+      }
+    }
+  }
+
+  return topLevelVersion || metadataVersion || null;
+}
+
+async function fetchUpstreamSkillVersion(source, slug) {
+  const branches = ['main', 'master'];
+  const relPaths = [
+    `skills/${slug}/SKILL.md`,
+    `${slug}/SKILL.md`,
+    `.claude/skills/${slug}/SKILL.md`,
+  ];
+
+  for (const branch of branches) {
+    for (const relPath of relPaths) {
+      const url = `https://raw.githubusercontent.com/${source}/${branch}/${relPath}`;
+      try {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'antigravity-hub-skills-sync/1.0' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          const text = await res.text();
+          return { fetched: true, version: parseFrontmatterVersion(text) };
+        }
+        if (res.status === 429 || res.status >= 500) {
+          return { fetched: false, version: null };
+        }
+      } catch {
+        return { fetched: false, version: null };
+      }
+    }
+  }
+
+  return { fetched: false, version: null };
+}
+
+async function runWithConcurrency(items, concurrency, worker) {
+  let index = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (index < items.length) {
+      const current = index++;
+      await worker(items[current]);
+    }
+  });
+  await Promise.all(runners);
+}
+
 async function fetchAllAudits() {
   const auditMap = new Map();
   for (let page = 0; page < 20; page++) {
@@ -202,7 +295,7 @@ async function main() {
         title: prev.title || beautifyTitle(skillId),
         category: prev.category || inferCategory(skillId, source),
         author: prev.author || owner,
-        version: prev.version || '1.0.0',
+        version: prev.versionCheckedAt ? (prev.version ?? null) : null,
         isOfficial: prev.isOfficial ?? OFFICIAL_MAKERS.has(owner.toLowerCase()),
         isVerifiedMaker: prev.isVerifiedMaker ?? OFFICIAL_MAKERS.has(owner.toLowerCase()),
         installs: formatCompactCount(item.installs),
@@ -219,8 +312,52 @@ async function main() {
     if (!data?.hasMore) break;
   }
 
-  // Ensure every remaining manifest entry carries honest audit fields (never fake pass)
+  // Resolve real versions from upstream GitHub SKILL.md frontmatter (bounded concurrency, 7-day cache)
+  const skipVersions = process.argv.includes('--skip-versions');
+  const limitArg = process.argv.find((a) => a.startsWith('--version-limit='));
+  const versionLimit = limitArg ? Math.max(0, Number(limitArg.split('=')[1]) || 0) : Infinity;
+  const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+
+  if (!skipVersions) {
+    const candidates = Object.entries(skillsMap).filter(([id, entry]) => {
+      if (id.startsWith('site/')) return false;
+      const parts = id.split('/');
+      if (parts.length < 3) return false;
+      if (entry.versionCheckedAt) {
+        const age = nowMs - Date.parse(entry.versionCheckedAt);
+        if (!Number.isNaN(age) && age < maxAgeMs) return false;
+      }
+      return true;
+    }).slice(0, versionLimit);
+
+    let checked = 0;
+    let found = 0;
+    await runWithConcurrency(candidates, 16, async ([id, entry]) => {
+      const parts = id.split('/');
+      const source = `${parts[0]}/${parts[1]}`;
+      const slug = entry.slug || parts.slice(2).join('/');
+      const result = await fetchUpstreamSkillVersion(source, slug);
+      if (result.fetched) {
+        entry.version = result.version;
+        if (result.version) found++;
+      } else if (!entry.versionCheckedAt) {
+        entry.version = null;
+      }
+      entry.versionCheckedAt = nowIso;
+      checked++;
+    });
+
+    console.log(
+      `[sync_from_skills_sh] Checked ${checked} upstream SKILL.md files (${found} with explicit version).`
+    );
+  }
+
+  // Ensure every remaining manifest entry carries honest audit & version fields (never fake pass / fake 1.0.0)
   for (const [id, entry] of Object.entries(skillsMap)) {
+    if (!entry.versionCheckedAt) {
+      entry.version = null;
+    }
     const rec = auditMap.get(id);
     if (rec) {
       const { auditStatus, audits } = buildAuditFields(rec);
@@ -250,9 +387,11 @@ async function main() {
       for (const item of minItems) {
         const meta = skillsMap[item.id];
         if (meta) {
+          item.version = meta.version ?? null;
           item.auditStatus = meta.auditStatus;
           item.audits = meta.audits;
         } else {
+          item.version = null;
           const { auditStatus, audits } = buildAuditFields(null);
           item.auditStatus = auditStatus;
           item.audits = audits;
