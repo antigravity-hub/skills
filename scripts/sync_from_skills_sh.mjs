@@ -1,16 +1,27 @@
 #!/usr/bin/env node
 /**
  * Daily Sync Pipeline: Fetches top skills from https://skills.sh/api/skills/all-time/0..5
- * and real security audits from https://skills.sh/api/audits/0..19, updating manifest.json
- * (and catalog.min.json if present) in antigravity-hub/skills without losing curated metadata.
+ * and real security audits from https://skills.sh/api/audits/0..19, with 4 supply-chain locks:
+ *   1. Blocklist gate (data/blocklist.json)
+ *   2. Static SKILL.md security scanner (scripts/skill_security_scanner.mjs)
+ *   3. Upstream commit SHA pinning + SHA-256 content integrity hash
+ *   4. Quarantine isolation (quarantine.json) + PR circuit breaker on anomalies
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  isBlocklisted,
+  mergeAuditStatus,
+  scanSkillContent,
+} from './skill_security_scanner.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const MANIFEST_PATH = path.join(ROOT, 'manifest.json');
+const QUARANTINE_PATH = path.join(ROOT, 'quarantine.json');
+const BLOCKLIST_PATH = path.join(ROOT, 'data', 'blocklist.json');
+const NEW_ACTIVE_REVIEW_THRESHOLD = 20;
 
 const OFFICIAL_MAKERS = new Set([
   'googleworkspace',
@@ -33,6 +44,11 @@ const OFFICIAL_MAKERS = new Set([
   'shadcn',
   'google-gemini',
 ]);
+
+function readJsonIfExists(filePath, fallback) {
+  if (!fs.existsSync(filePath)) return fallback;
+  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+}
 
 function formatCompactCount(n) {
   if (typeof n !== 'number' || Number.isNaN(n)) return String(n ?? '0');
@@ -63,10 +79,22 @@ function inferCategory(slug, source) {
   return 'coding';
 }
 
+function buildGitHubHeaders(extra = {}) {
+  const headers = {
+    'User-Agent': 'antigravity-hub-skills-sync/2.0',
+    ...extra,
+  };
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 async function fetchPage(page) {
   const url = `https://skills.sh/api/skills/all-time/${page}`;
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'antigravity-hub-skills-sync/1.0' },
+    headers: { 'User-Agent': 'antigravity-hub-skills-sync/2.0' },
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
@@ -190,36 +218,71 @@ function parseFrontmatterVersion(markdown) {
   return topLevelVersion || metadataVersion || null;
 }
 
-async function fetchUpstreamSkillVersion(source, slug) {
+const commitShaCache = new Map();
+
+async function resolveBranchCommitSha(source, branch) {
+  const key = `${source}@${branch}`;
+  if (commitShaCache.has(key)) return commitShaCache.get(key);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${source}/commits/${branch}`, {
+      headers: buildGitHubHeaders({ Accept: 'application/vnd.github.sha' }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const sha = (await res.text()).trim();
+      if (/^[a-f0-9]{40}$/i.test(sha)) {
+        commitShaCache.set(key, sha);
+        return sha;
+      }
+    }
+  } catch {
+    // Graceful fallback to branch ref if GitHub API is rate-limited/unreachable
+  }
+  commitShaCache.set(key, null);
+  return null;
+}
+
+async function fetchAndInspectUpstreamSkill(source, slug) {
   const branches = ['main', 'master'];
   const relPaths = [
     `skills/${slug}/SKILL.md`,
     `${slug}/SKILL.md`,
     `.claude/skills/${slug}/SKILL.md`,
+    'SKILL.md',
   ];
 
   for (const branch of branches) {
+    const commitSha = await resolveBranchCommitSha(source, branch);
+    const ref = commitSha || branch;
+
     for (const relPath of relPaths) {
-      const url = `https://raw.githubusercontent.com/${source}/${branch}/${relPath}`;
+      const url = `https://raw.githubusercontent.com/${source}/${ref}/${relPath}`;
       try {
         const res = await fetch(url, {
-          headers: { 'User-Agent': 'antigravity-hub-skills-sync/1.0' },
+          headers: { 'User-Agent': 'antigravity-hub-skills-sync/2.0' },
           signal: AbortSignal.timeout(8000),
         });
         if (res.ok) {
           const text = await res.text();
-          return { fetched: true, version: parseFrontmatterVersion(text) };
+          const scan = scanSkillContent(text);
+          return {
+            fetched: true,
+            version: parseFrontmatterVersion(text),
+            commitSha,
+            pinnedRawManifestUrl: commitSha ? url : null,
+            scan,
+          };
         }
         if (res.status === 429 || res.status >= 500) {
-          return { fetched: false, version: null };
+          return { fetched: false };
         }
       } catch {
-        return { fetched: false, version: null };
+        return { fetched: false };
       }
     }
   }
 
-  return { fetched: false, version: null };
+  return { fetched: false };
 }
 
 async function runWithConcurrency(items, concurrency, worker) {
@@ -238,7 +301,7 @@ async function fetchAllAudits() {
   for (let page = 0; page < 20; page++) {
     const url = `https://skills.sh/api/audits/${page}`;
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'antigravity-hub-skills-sync/1.0' },
+      headers: { 'User-Agent': 'antigravity-hub-skills-sync/2.0' },
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) {
@@ -258,18 +321,46 @@ async function fetchAllAudits() {
   return auditMap;
 }
 
+function writeGithubOutputs(summary) {
+  const outputPath = process.env.GITHUB_OUTPUT;
+  if (!outputPath) return;
+  const lines = [
+    `new_active_count=${summary.newActiveCount}`,
+    `quarantined_count=${summary.quarantinedCount}`,
+    `blocked_count=${summary.blockedCount}`,
+    `requires_review=${summary.requiresReview ? 'true' : 'false'}`,
+  ];
+  fs.appendFileSync(outputPath, lines.join('\n') + '\n', 'utf8');
+}
+
 async function main() {
-  const existing = fs.existsSync(MANIFEST_PATH)
-    ? JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'))
-    : { schemaVersion: '1.0.0', catalogVersion: '2026.10.15', skills: {} };
+  const existing = readJsonIfExists(MANIFEST_PATH, {
+    schemaVersion: '1.0.0',
+    catalogVersion: '2026.10.15',
+    skills: {},
+  });
+  const blocklist = readJsonIfExists(BLOCKLIST_PATH, {
+    blockedOwners: [],
+    blockedSkills: [],
+  });
+  const quarantine = readJsonIfExists(QUARANTINE_PATH, {
+    schemaVersion: '1.0.0',
+    updatedAt: null,
+    skills: {},
+  });
 
   const skillsMap = { ...(existing.skills || {}) };
+  const quarantineMap = { ...(quarantine.skills || {}) };
   const nowIso = new Date().toISOString();
   let fetchedCount = 0;
-  let newCount = 0;
+  let newActiveCount = 0;
+  let newQuarantinedCount = 0;
+  let blockedCount = 0;
 
   const auditMap = await fetchAllAudits();
   console.log(`[sync_from_skills_sh] Fetched ${auditMap.size} upstream audit records.`);
+
+  const newIds = new Set();
 
   for (let page = 0; page < 6; page++) {
     const data = await fetchPage(page);
@@ -283,6 +374,21 @@ async function main() {
 
       const id = `${source}/${skillId}`;
       const owner = source.split('/')[0] || '';
+      const blocked = isBlocklisted(id, blocklist);
+
+      if (blocked) {
+        blockedCount++;
+        if (skillsMap[id]) delete skillsMap[id];
+        quarantineMap[id] = {
+          id,
+          reason: `blocklist_${blocked.type}`,
+          detail: blocked.reason,
+          installs: formatCompactCount(item.installs),
+          quarantinedAt: nowIso,
+        };
+        continue;
+      }
+
       const prev = skillsMap[id] || {};
       const isNew = !skillsMap[id];
       const { auditStatus, audits } = buildAuditFields(auditMap.get(id));
@@ -306,13 +412,16 @@ async function main() {
       };
 
       fetchedCount++;
-      if (isNew) newCount++;
+      if (isNew) {
+        newIds.add(id);
+        newActiveCount++;
+      }
     }
 
     if (!data?.hasMore) break;
   }
 
-  // Resolve real versions from upstream GitHub SKILL.md frontmatter (bounded concurrency, 7-day cache)
+  // Always inspect newly added skills + refresh stale entries (7-day cache)
   const skipVersions = process.argv.includes('--skip-versions');
   const limitArg = process.argv.find((a) => a.startsWith('--version-limit='));
   const versionLimit = limitArg ? Math.max(0, Number(limitArg.split('=')[1]) || 0) : Infinity;
@@ -320,53 +429,98 @@ async function main() {
   const nowMs = Date.now();
 
   if (!skipVersions) {
-    const candidates = Object.entries(skillsMap).filter(([id, entry]) => {
-      if (id.startsWith('site/')) return false;
-      const parts = id.split('/');
-      if (parts.length < 3) return false;
-      if (entry.versionCheckedAt) {
-        const age = nowMs - Date.parse(entry.versionCheckedAt);
-        if (!Number.isNaN(age) && age < maxAgeMs) return false;
-      }
-      return true;
-    }).slice(0, versionLimit);
+    const candidates = Object.entries(skillsMap)
+      .filter(([id, entry]) => {
+        if (id.startsWith('site/')) return false;
+        const parts = id.split('/');
+        if (parts.length < 3) return false;
+        if (newIds.has(id)) return true; // Never skip scanning brand-new skills
+        if (!entry.localScan) return true; // Scan legacy entries that lack local scan metadata
+        if (entry.versionCheckedAt) {
+          const age = nowMs - Date.parse(entry.versionCheckedAt);
+          if (!Number.isNaN(age) && age < maxAgeMs) return false;
+        }
+        return true;
+      })
+      .slice(0, versionLimit);
 
     let checked = 0;
-    let found = 0;
-    await runWithConcurrency(candidates, 16, async ([id, entry]) => {
+    let foundVersions = 0;
+    let pinnedCount = 0;
+
+    await runWithConcurrency(candidates, 12, async ([id, entry]) => {
       const parts = id.split('/');
       const source = `${parts[0]}/${parts[1]}`;
       const slug = entry.slug || parts.slice(2).join('/');
-      const result = await fetchUpstreamSkillVersion(source, slug);
-      if (result.fetched) {
-        entry.version = result.version;
-        if (result.version) found++;
-      } else if (!entry.versionCheckedAt) {
-        entry.version = null;
-      }
-      entry.versionCheckedAt = nowIso;
+      const result = await fetchAndInspectUpstreamSkill(source, slug);
       checked++;
+
+      if (!result.fetched) {
+        if (!entry.versionCheckedAt) entry.version = null;
+        entry.versionCheckedAt = nowIso;
+        return;
+      }
+
+      entry.version = result.version;
+      if (result.version) foundVersions++;
+      if (result.commitSha) {
+        entry.upstreamCommitSha = result.commitSha;
+        entry.pinnedRawManifestUrl = result.pinnedRawManifestUrl;
+        pinnedCount++;
+      }
+      entry.contentSha256 = result.scan.sha256;
+      entry.localScan = {
+        status: result.scan.status,
+        riskLevel: result.scan.riskLevel,
+        findingsCount: result.scan.findings.length,
+        ruleIds: result.scan.findings.map((f) => f.id),
+        scannedAt: nowIso,
+      };
+      entry.versionCheckedAt = nowIso;
+
+      // Quarantine critical local scan failures immediately — upstream SAFE never overrides!
+      if (result.scan.status === 'fail') {
+        quarantineMap[id] = {
+          id,
+          reason: 'static_scan_fail',
+          riskLevel: result.scan.riskLevel,
+          findings: result.scan.findings,
+          commitSha: result.commitSha || null,
+          contentSha256: result.scan.sha256,
+          quarantinedAt: nowIso,
+        };
+        delete skillsMap[id];
+        if (newIds.has(id)) newActiveCount = Math.max(0, newActiveCount - 1);
+        newQuarantinedCount++;
+      } else {
+        entry.auditStatus = mergeAuditStatus(entry.auditStatus, result.scan.status);
+      }
     });
 
     console.log(
-      `[sync_from_skills_sh] Checked ${checked} upstream SKILL.md files (${found} with explicit version).`
+      `[sync_from_skills_sh] Scanned ${checked} SKILL.md files (${foundVersions} versioned, ${pinnedCount} commit-SHA pinned, ${newQuarantinedCount} quarantined).`
     );
   }
 
-  // Ensure every remaining manifest entry carries honest audit & version fields (never fake pass / fake 1.0.0)
+  // Final pass: strip any blocklisted IDs and reconcile audit status with local scan
   for (const [id, entry] of Object.entries(skillsMap)) {
-    if (!entry.versionCheckedAt) {
-      entry.version = null;
+    if (isBlocklisted(id, blocklist)) {
+      delete skillsMap[id];
+      blockedCount++;
+      continue;
     }
+    if (!entry.versionCheckedAt) entry.version = null;
     const rec = auditMap.get(id);
     if (rec) {
       const { auditStatus, audits } = buildAuditFields(rec);
-      entry.auditStatus = auditStatus;
+      entry.auditStatus = mergeAuditStatus(auditStatus, entry.localScan?.status || 'unverified');
       entry.audits = audits;
     } else if (!entry.auditStatus || !Array.isArray(entry.audits)) {
       const { auditStatus, audits } = buildAuditFields(null);
-      entry.auditStatus = auditStatus;
+      entry.auditStatus = mergeAuditStatus(auditStatus, entry.localScan?.status || 'unverified');
       entry.audits = audits;
+    } else if (entry.localScan?.status) {
+      entry.auditStatus = mergeAuditStatus(entry.auditStatus, entry.localScan.status);
     }
   }
 
@@ -377,19 +531,29 @@ async function main() {
     totalSkills: Object.keys(skillsMap).length,
     skills: skillsMap,
   };
-
   fs.writeFileSync(MANIFEST_PATH, JSON.stringify(nextManifest, null, 2) + '\n', 'utf8');
+
+  const nextQuarantine = {
+    schemaVersion: '1.0.0',
+    updatedAt: nowIso,
+    totalQuarantined: Object.keys(quarantineMap).length,
+    skills: quarantineMap,
+  };
+  fs.writeFileSync(QUARANTINE_PATH, JSON.stringify(nextQuarantine, null, 2) + '\n', 'utf8');
 
   const catalogMinPath = path.join(ROOT, 'catalog.min.json');
   if (fs.existsSync(catalogMinPath)) {
     const minItems = JSON.parse(fs.readFileSync(catalogMinPath, 'utf8'));
     if (Array.isArray(minItems)) {
-      for (const item of minItems) {
+      const filtered = minItems.filter((item) => !isBlocklisted(item.id, blocklist) && !quarantineMap[item.id]);
+      for (const item of filtered) {
         const meta = skillsMap[item.id];
         if (meta) {
           item.version = meta.version ?? null;
           item.auditStatus = meta.auditStatus;
           item.audits = meta.audits;
+          if (meta.upstreamCommitSha) item.upstreamCommitSha = meta.upstreamCommitSha;
+          if (meta.contentSha256) item.contentSha256 = meta.contentSha256;
         } else {
           item.version = null;
           const { auditStatus, audits } = buildAuditFields(null);
@@ -397,13 +561,20 @@ async function main() {
           item.audits = audits;
         }
       }
-      fs.writeFileSync(catalogMinPath, JSON.stringify(minItems, null, 2) + '\n', 'utf8');
+      fs.writeFileSync(catalogMinPath, JSON.stringify(filtered, null, 2) + '\n', 'utf8');
     }
   }
 
-  console.log(
-    `[sync_from_skills_sh] Synced ${fetchedCount} upstream entries (${newCount} new). Total in manifest.json: ${nextManifest.totalSkills}`
-  );
+  const summary = {
+    fetchedCount,
+    newActiveCount,
+    quarantinedCount: newQuarantinedCount,
+    blockedCount,
+    totalSkills: nextManifest.totalSkills,
+    requiresReview: newActiveCount > NEW_ACTIVE_REVIEW_THRESHOLD || newQuarantinedCount > 0,
+  };
+  writeGithubOutputs(summary);
+  console.log('[sync_from_skills_sh] Summary:', JSON.stringify(summary));
 }
 
 main().catch((err) => {

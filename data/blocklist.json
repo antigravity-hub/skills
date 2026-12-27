@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-12-27T00:00:00Z",
+  "blockedOwners": [
+    {
+      "owner": "forgwe958",
+      "reason": "Reported by AIR Security (the-naughty-list): malicious claude-code-cli skills delivering hidden PowerShell remote control payload on Windows.",
+      "source": "https://www.air.security/blog-posts/the-naughty-list"
+    }
+  ],
+  "blockedSkills": []
+}

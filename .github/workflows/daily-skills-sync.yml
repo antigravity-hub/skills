@@ -7,11 +7,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: daily-skills-sync
+  cancel-in-progress: false
 
 jobs:
   sync-skills:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,17 +29,53 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Sync skills from skills.sh
+      - name: Run static security scanner tests
+        run: node --test scripts/skill_security_scanner.test.mjs
+
+      - name: Sync & scan skills from skills.sh
+        id: sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/sync_from_skills_sh.mjs
 
-      - name: Commit and push updated catalog files
+      - name: Validate manifest security gate
+        run: node scripts/validate_manifest_security.mjs
+
+      - name: Commit directly or open review PR on anomalies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRES_REVIEW: ${{ steps.sync.outputs.requires_review }}
+          NEW_ACTIVE: ${{ steps.sync.outputs.new_active_count }}
+          QUARANTINED: ${{ steps.sync.outputs.quarantined_count }}
+          BLOCKED: ${{ steps.sync.outputs.blocked_count }}
         run: |
-          if git diff --quiet manifest.json catalog.min.json; then
-            echo "No changes to manifest.json or catalog.min.json"
+          if git diff --quiet manifest.json catalog.min.json quarantine.json; then
+            echo "No changes to catalog or quarantine files."
             exit 0
           fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add manifest.json catalog.min.json
-          git commit -m "chore(catalog): daily sync from skills.sh [skip ci]"
-          git push
+
+          if [ "$REQUIRES_REVIEW" = "true" ]; then
+            BRANCH="chore/daily-sync-review-$(date -u +%Y-%m-%d)"
+            git checkout -B "$BRANCH"
+            git add manifest.json catalog.min.json quarantine.json
+            git commit -m "chore(catalog): quarantine-checked sync requiring review"
+            git push --force-with-lease origin "$BRANCH"
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "security(catalog): daily sync needs review (+${NEW_ACTIVE} new, ${QUARANTINED} quarantined)" \
+              --body "Automated circuit breaker triggered during daily sync.
+
+- New active skills: \`${NEW_ACTIVE}\`
+- Newly quarantined by local static scanner: \`${QUARANTINED}\`
+- Blocklist matches stripped: \`${BLOCKED}\`
+
+Please review \`quarantine.json\` and diff before merging to \`main\`." || echo "PR already exists or could not be opened."
+          else
+            git add manifest.json catalog.min.json quarantine.json
+            git commit -m "chore(catalog): daily security-scanned sync [skip ci]"
+            git push
+          fi
