@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-12-28T10:43:43.591Z",
+  "updatedAt": "2026-12-29T10:20:25.217Z",
   "totalQuarantined": 22,
   "skills": {
     "emilkowalski/skills/improve-animations": {
@@ -17,7 +17,7 @@
       ],
       "commitSha": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "contentSha256": "1c309fd599718e051e81649e497fbea8101bdb0b3cbdd76db8ad637d9005d73c",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-generate": {
       "id": "higgsfield-ai/skills/higgsfield-generate",
@@ -33,7 +33,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "bd1c83b58d9d071befe06b02d888cfff092c5021bb37a50b381e9f763d4a3571",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-soul-id": {
       "id": "higgsfield-ai/skills/higgsfield-soul-id",
@@ -49,7 +49,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "dd21b34df72490bb24e4386ae172839843cb8a637df4d1aa4cf3d03c05b08f43",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-product-photoshoot": {
       "id": "higgsfield-ai/skills/higgsfield-product-photoshoot",
@@ -65,7 +65,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "89c9e289318a8a6ede6b8bd61bb4b330353a97528aa3869bf51977220e88ae38",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-marketplace-cards": {
       "id": "higgsfield-ai/skills/higgsfield-marketplace-cards",
@@ -81,7 +81,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "b7f075cefc8ada048cd2f38c6518d0b056fe7185dfe935c7c75b936a1f67e17f",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-websites": {
       "id": "higgsfield-ai/skills/higgsfield-websites",
@@ -97,7 +97,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "6de160a62a0c0195c51174a97abf878d68404c354a19a411b441273a68aad19b",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "emilkowalski/skills/break-ui": {
       "id": "emilkowalski/skills/break-ui",
@@ -113,7 +113,7 @@
       ],
       "commitSha": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "contentSha256": "7281833801f56bd58ce01eac6558e672da9a37d9a0f4bc08e30085a6c518142d",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-youtube-thumbnail": {
       "id": "higgsfield-ai/skills/higgsfield-youtube-thumbnail",
@@ -129,7 +129,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "71f04c88522c4b0ccf777eea2575096d086ebd86a24be756a5f1f582f371d546",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "higgsfield-ai/skills/higgsfield-brandkit": {
       "id": "higgsfield-ai/skills/higgsfield-brandkit",
@@ -145,7 +145,7 @@
       ],
       "commitSha": "27000402070db19d958789d05b3b52b6f4718d7c",
       "contentSha256": "103de17215ee9ae561d97f6418d6e00e061f1d5e16828426ac6886c956b6d179",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "emilkowalski/skills/choreograph": {
       "id": "emilkowalski/skills/choreograph",
@@ -161,7 +161,7 @@
       ],
       "commitSha": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "contentSha256": "7090eec6c3fa52c1675a39fc8234d516dc14afac5ae907c2e7b30aa340917d5d",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "neondatabase/agent-skills/neon-ai-gateway": {
       "id": "neondatabase/agent-skills/neon-ai-gateway",
@@ -177,7 +177,7 @@
       ],
       "commitSha": null,
       "contentSha256": "4e9a7a792a6e1199100de96967fadad43c4cdaefa7294b1d111e6632786d20b9",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "clerk/skills/clerk-backend-api": {
       "id": "clerk/skills/clerk-backend-api",
@@ -193,7 +193,7 @@
       ],
       "commitSha": "2daa3320d35ce7093159b0abbd7bef37fd2da871",
       "contentSha256": "e5dbc3644dc157979bbcd5fc79a9eee1d26a898da9dfb446b95c5791d5d9589a",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "shadcn/improve/improve": {
       "id": "shadcn/improve/improve",
@@ -209,7 +209,7 @@
       ],
       "commitSha": "cac56e1ebd3c279aa9153616cfeac7b174ab90f9",
       "contentSha256": "1599aa29e9b16424cb767779efac53fa56e3f38be92dff4ac587393a1ad5070a",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "stripe/link-cli/create-payment-credential": {
       "id": "stripe/link-cli/create-payment-credential",
@@ -225,7 +225,7 @@
       ],
       "commitSha": "6641d24c97d8a4cc4d16fbd6a094cd06701943de",
       "contentSha256": "3bb32b78729e811dec73cb1c89904558917060c09f19536c8fc493d906535fbf",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "jimliu/baoyu-skills/baoyu-post-to-x": {
       "id": "jimliu/baoyu-skills/baoyu-post-to-x",
@@ -241,7 +241,7 @@
       ],
       "commitSha": "bf1ff076e25f8da4a339eb1c8cf03361fea5ea4c",
       "contentSha256": "e3854754a77fcea6a6d8f3798a1187f8f9be8cae5f7c9b8e6332ff5465547b49",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "superagent-ai/skills/skill-security": {
       "id": "superagent-ai/skills/skill-security",
@@ -257,7 +257,7 @@
       ],
       "commitSha": "cec5c9d99a86ae81041a89eee60f72ecb4d9cb1e",
       "contentSha256": "c94c32a0cc6c6b41b18e827becce47b80089256888585c39211d5d34fa80dd4f",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "emilkowalski/skills/fix-layout-shift": {
       "id": "emilkowalski/skills/fix-layout-shift",
@@ -273,7 +273,7 @@
       ],
       "commitSha": "3ee2f065beba5b627beba0217d79d17b9c2a8423",
       "contentSha256": "4267e39d004200e33ab2dca11faa5ee5c467ed1588d29fcc57db812ad1319e79",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     },
     "usestrix/strix/penetration-testing-with-strix": {
       "id": "usestrix/strix/penetration-testing-with-strix",
@@ -353,7 +353,7 @@
       ],
       "commitSha": "c1a2a8afdbabd612be2294feb862a0f8277203f4",
       "contentSha256": "3bc941ebcb7b83bfa6e61f773b0a6c3b405b291ae7bfb5842d62310230df5a97",
-      "quarantinedAt": "2026-12-28T10:43:43.591Z"
+      "quarantinedAt": "2026-12-29T10:20:25.217Z"
     }
   }
 }
